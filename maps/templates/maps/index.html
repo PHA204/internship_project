@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bản đồ hiện trạng Xã Bầu Hàm</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; }
+    #map { height: 100vh; width: 100%; }
+
+    /* Panel thông tin góc phải */
+    #panel {
+      position: absolute;
+      top: 10px; right: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 14px;
+      border-radius: 10px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+      min-width: 230px;
+      max-width: 280px;
+    }
+    #panel h3 {
+      font-size: 13px;
+      color: #2c3e50;
+      margin-bottom: 8px;
+      line-height: 1.4;
+    }
+    #panel hr { border: none; border-top: 1px solid #eee; margin: 8px 0; }
+    #info-content { font-size: 13px; color: #555; line-height: 1.6; }
+
+    /* Chú giải */
+    #legend {
+      position: absolute;
+      bottom: 30px; right: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 12px 14px;
+      border-radius: 10px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+      max-height: 300px;
+      overflow-y: auto;
+    }
+    #legend h4 { font-size: 13px; margin-bottom: 8px; color: #2c3e50; }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      margin: 4px 0;
+      color: #444;
+    }
+    .legend-color {
+      width: 18px; height: 18px;
+      border-radius: 3px;
+      border: 1px solid #ccc;
+      flex-shrink: 0;
+    }
+
+    /* Thanh công cụ trên */
+    #toolbar {
+      position: absolute;
+      top: 10px; left: 50px;
+      z-index: 1000;
+      display: flex;
+      gap: 6px;
+    }
+    .tool-btn {
+      background: white;
+      border: none;
+      padding: 7px 12px;
+      border-radius: 6px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      cursor: pointer;
+      font-size: 12px;
+      color: #333;
+      transition: background 0.2s;
+    }
+    .tool-btn:hover { background: #f0f0f0; }
+    .tool-btn.active { background: #3498db; color: white; }
+
+    /* Loading */
+    #loading {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 2000;
+      background: white;
+      padding: 20px 30px;
+      border-radius: 10px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+      font-size: 14px;
+      text-align: center;
+    }
+    #loading .spinner {
+      width: 30px; height: 30px;
+      border: 3px solid #eee;
+      border-top-color: #3498db;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 10px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Label mã đất */
+    .ma-dat-label {
+      color: #c0392b;
+      font-size: 11px;
+      font-weight: bold;
+      font-family: Arial, sans-serif;
+      white-space: nowrap;
+      pointer-events: none;
+      text-shadow:
+        1px  1px 0 rgba(255,255,255,0.9),
+       -1px -1px 0 rgba(255,255,255,0.9),
+        1px -1px 0 rgba(255,255,255,0.9),
+       -1px  1px 0 rgba(255,255,255,0.9);
+    }
+  </style>
+</head>
+<body>
+
+<div id="loading">
+  <div class="spinner"></div>
+  Đang tải bản đồ...
+</div>
+
+<div id="map"></div>
+
+<!-- Toolbar -->
+<div id="toolbar">
+  <button class="tool-btn active" id="btn-label" onclick="toggleLabels()">🏷️ Nhãn đất</button>
+  <button class="tool-btn" id="btn-satellite" onclick="toggleSatellite()">🛰️ Vệ tinh</button>
+</div>
+
+<!-- Panel thông tin -->
+<div id="panel">
+  <h3>🗺️ Bản đồ hiện trạng<br>Xã Bầu Hàm, Đồng Nai</h3>
+  <hr>
+  <div id="info-content">
+    <span style="color:#999;font-size:12px">👆 Click vào vùng để xem thông tin loại đất</span>
+  </div>
+</div>
+
+<!-- Chú giải -->
+<div id="legend">
+  <h4> Chú giải</h4>
+  <div class="legend-item"><div class="legend-color" style="background:#FFBF7F"></div> CLN – Cây lâu năm</div>
+  <div class="legend-item"><div class="legend-color" style="background:#FF7FFF"></div> ONT – Đất ở nông thôn</div>
+  <div class="legend-item"><div class="legend-color" style="background:#FF7F00"></div> DGT – Đất giao thông</div>
+  <div class="legend-item"><div class="legend-color" style="background:#7FFFFF"></div> SON – Mặt nước</div>
+  <div class="legend-item"><div class="legend-color" style="background:#FFDF7F"></div> HNK – Cây hàng năm</div>
+  <div class="legend-item"><div class="legend-color" style="background:#FF7F7F"></div> ODT – Đất ở đô thị</div>
+  <div class="legend-item"><div class="legend-color" style="background:#DFFF7F"></div> NKH – Đất nông nghiệp khác</div>
+  
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+// ============================================================
+// Khởi tạo bản đồ
+// ============================================================
+const map = L.map('map', { zoomControl: true }).setView([10.96, 107.15], 13);
+
+const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap'
+});
+const satelliteLayer = L.tileLayer(
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  { attribution: 'Esri World Imagery' }
+);
+osmLayer.addTo(map);
+
+// ============================================================
+// Biến trạng thái
+// ============================================================
+let geojsonLayer = null;
+let labelMarkers = [];
+let showLabels = true;
+let isSatellite = false;
+const MIN_ZOOM_LABEL = 14; // chỉ hiện nhãn từ zoom 14 trở lên
+
+// ============================================================
+// Load GeoJSON
+// ============================================================
+fetch('/api/hientrang/')
+  .then(r => r.json())
+  .then(data => {
+    document.getElementById('loading').style.display = 'none';
+
+    geojsonLayer = L.geoJSON(data, {
+      style: styleFeature,
+      onEachFeature: onEachFeature
+    }).addTo(map);
+
+    map.fitBounds(geojsonLayer.getBounds());
+    renderLabels(data);
+  })
+  .catch(err => {
+    document.getElementById('loading').innerHTML = '❌ Lỗi tải dữ liệu. Vui lòng thử lại.';
+    console.error(err);
+  });
+
+// ============================================================
+// Style theo màu loại đất
+// ============================================================
+function styleFeature(feature) {
+  const hex = feature.properties.hex || '#CCCCCC';
+  const ma = feature.properties.ma_dat || '';
+  return {
+    fillColor: hex,
+    fillOpacity: 0.65,
+    color: ma === 'DGT' ? '#333' : '#888',
+    weight: ma === 'DGT' ? 1.2 : 0.5
+  };
+}
+
+// ============================================================
+// Sự kiện từng feature
+// ============================================================
+function onEachFeature(feature, layer) {
+  layer.on('click', function(e) {
+    const p = feature.properties;
+    const hex = p.hex || '#CCCCCC';
+    document.getElementById('info-content').innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <div style="width:28px;height:28px;background:${hex};border:1px solid #ccc;border-radius:5px;flex-shrink:0"></div>
+        <div>
+          <div style="font-weight:bold;font-size:14px">${p.ten_dat || 'Không rõ'}</div>
+          <div style="color:#777;font-size:12px">Mã: ${p.ma_dat || 'N/A'}</div>
+        </div>
+      </div>
+    `;
+    L.popup({ closeButton: true, maxWidth: 200 })
+      .setLatLng(e.latlng)
+      .setContent(`
+        <b>${p.ten_dat || 'Không rõ'}</b><br>
+        <span style="color:#777">Mã: ${p.ma_dat || 'N/A'}</span>
+      `)
+      .openOn(map);
+  });
+
+  layer.on('mouseover', function() {
+    layer.setStyle({ fillOpacity: 0.85, weight: 1.5, color: '#222' });
+    layer.bringToFront();
+  });
+  layer.on('mouseout', function() {
+    geojsonLayer.resetStyle(layer);
+  });
+}
+
+// ============================================================
+// Render nhãn mã loại đất
+// ============================================================
+function renderLabels(data) {
+  labelMarkers.forEach(m => map.removeLayer(m));
+  labelMarkers = [];
+
+  if (!showLabels || map.getZoom() < MIN_ZOOM_LABEL) return;
+
+  const zoom = map.getZoom();
+  const mapBounds = map.getBounds();
+
+  // Diện tích tối thiểu theo zoom (càng zoom out càng bỏ polygon nhỏ)
+  const minArea = zoom >= 16 ? 0.000001
+                : zoom >= 15 ? 0.00001
+                : zoom >= 14 ? 0.0001
+                : 0.001;
+
+  data.features.forEach(feature => {
+    const ma = feature.properties.ma_dat;
+    if (!ma || ma === 'RANH' || ma === 'KH') return;
+    if (!feature.geometry) return;
+
+    try {
+      const coords = feature.geometry.coordinates[0];
+      if (!coords || coords.length < 3) return;
+
+      // Tính centroid
+      let sumLng = 0, sumLat = 0;
+      coords.forEach(c => { sumLng += c[0]; sumLat += c[1]; });
+      const lng = sumLng / coords.length;
+      const lat = sumLat / coords.length;
+      if (isNaN(lat) || isNaN(lng)) return;
+
+      // Chỉ hiện nhãn nếu centroid nằm trong viewport
+      if (!mapBounds.contains([lat, lng])) return;
+
+      // Tính diện tích bounding box đơn giản
+      let minLng = Infinity, maxLng = -Infinity;
+      let minLat = Infinity, maxLat = -Infinity;
+      coords.forEach(c => {
+        minLng = Math.min(minLng, c[0]); maxLng = Math.max(maxLng, c[0]);
+        minLat = Math.min(minLat, c[1]); maxLat = Math.max(maxLat, c[1]);
+      });
+      const area = (maxLng - minLng) * (maxLat - minLat);
+
+      // Bỏ qua polygon quá nhỏ
+      if (area < minArea) return;
+
+      const marker = L.marker([lat, lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div class="ma-dat-label">${ma}</div>`,
+          iconAnchor: [15, 8]
+        }),
+        interactive: false,
+        zIndexOffset: 500
+      });
+      marker.addTo(map);
+      labelMarkers.push(marker);
+    } catch(e) {}
+  });
+}
+
+// ============================================================
+// Ẩn/hiện nhãn theo zoom
+// ============================================================
+let lastData = null;
+fetch('/api/hientrang/')
+  .then(() => {}) // đã fetch ở trên, dùng cache
+  .catch(() => {});
+
+// Lưu data để render lại khi zoom
+const originalFetch = window.fetch;
+window._mapData = null;
+
+map.on('zoomend', function() {
+  if (window._mapData) renderLabels(window._mapData);
+});
+
+// Ghi đè để lưu data
+fetch('/api/hientrang/')
+  .then(r => r.clone().json())
+  .then(data => { window._mapData = data; })
+  .catch(() => {});
+
+// ============================================================
+// Nút bật/tắt nhãn
+// ============================================================
+function toggleLabels() {
+  showLabels = !showLabels;
+  const btn = document.getElementById('btn-label');
+  btn.classList.toggle('active', showLabels);
+
+  if (!showLabels) {
+    labelMarkers.forEach(m => map.removeLayer(m));
+    labelMarkers = [];
+  } else if (window._mapData) {
+    renderLabels(window._mapData);
+  }
+}
+
+// ============================================================
+// Nút chuyển vệ tinh
+// ============================================================
+function toggleSatellite() {
+  isSatellite = !isSatellite;
+  const btn = document.getElementById('btn-satellite');
+  btn.classList.toggle('active', isSatellite);
+
+  if (isSatellite) {
+    map.removeLayer(osmLayer);
+    satelliteLayer.addTo(map);
+  } else {
+    map.removeLayer(satelliteLayer);
+    osmLayer.addTo(map);
+  }
+}
+
+// ============================================================
+// Patch fetch để render nhãn sau khi load xong
+// ============================================================
+</script>
+
+<script>
+// Patch lại để lưu data và render nhãn đúng
+const _origFetch = window.fetch;
+window.fetch = function(...args) {
+  return _origFetch(...args).then(response => {
+    if (args[0] && args[0].toString().includes('hientrang')) {
+      const clone = response.clone();
+      clone.json().then(data => {
+        window._mapData = data;
+        if (showLabels) renderLabels(data);
+      }).catch(() => {});
+    }
+    return response;
+  });
+};
+
+
+let searchMarker = null;
+
+function timThua() {
+  const to = document.getElementById('inp-to').value.trim();
+  const thua = document.getElementById('inp-thua').value.trim();
+  const status = document.getElementById('search-status');
+
+  if (!to) { alert('Vui lòng nhập số tờ!'); return; }
+
+  status.textContent = '⏳ Đang tìm...';
+
+  fetch(`/api/tim-thua/?to=${to}&thua=${thua}`)
+    .then(r => r.json())
+    .then(data => {
+      if (data.error) {
+        status.textContent = '❌ ' + data.error;
+        return;
+      }
+
+      status.textContent = `✅ Tìm thấy ${data.results.length} thửa`;
+      const first = data.results[0];
+
+      // Xoá marker cũ
+      if (searchMarker) map.removeLayer(searchMarker);
+
+      // Zoom đến thửa
+      if (first.lat && first.lng) {
+        map.setView([first.lat, first.lng], 17);
+
+        searchMarker = L.marker([first.lat, first.lng], {
+          icon: L.divIcon({
+            className: '',
+            html: `<div style="
+              background:#e74c3c;color:white;
+              padding:4px 8px;border-radius:6px;
+              font-size:12px;font-weight:bold;
+              box-shadow:0 2px 6px rgba(0,0,0,0.3);
+              white-space:nowrap;
+            ">Tờ ${first.so_to} - Thửa ${first.so_thua}</div>`,
+            iconAnchor: [40, 10]
+          })
+        }).addTo(map);
+      }
+
+      // Hiện thông tin panel
+      document.getElementById('info-content').innerHTML = `
+        <table style="font-size:13px;width:100%;border-collapse:collapse">
+          <tr><td style="color:#777;padding:2px 0">Tờ / Thửa</td>
+              <td><b>Tờ ${first.so_to} - Thửa ${first.so_thua}</b></td></tr>
+          <tr><td style="color:#777;padding:2px 0">Loại đất</td>
+              <td><b>${first.mdsd || first.loai_dat || '—'}</b></td></tr>
+          <tr><td style="color:#777;padding:2px 0">Diện tích</td>
+              <td><b>${first.dien_tich ? first.dien_tich.toFixed(1) + ' m²' : '—'}</b></td></tr>
+          <tr><td style="color:#777;padding:2px 0">Chủ SD</td>
+              <td>${first.chu_su_dung || '—'}</td></tr>
+          <tr><td style="color:#777;padding:2px 0">Địa chỉ</td>
+              <td>${first.dia_chi || '—'}</td></tr>
+        </table>
+      `;
+    })
+    .catch(() => { status.textContent = '❌ Lỗi kết nối'; });
+}
+
+// Tìm khi nhấn Enter
+document.getElementById('inp-thua')
+  .addEventListener('keypress', e => { if (e.key === 'Enter') timThua(); });
+document.getElementById('inp-to')
+  .addEventListener('keypress', e => { if (e.key === 'Enter') timThua(); });
+
+
+
+</script>
+
+</body>
+</html>
