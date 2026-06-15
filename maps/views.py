@@ -13,14 +13,14 @@ DB_CONFIG = {
     'port': 5432,
 }
 
-def map_view(request):
-    return render(request, 'maps/index.html')
-
 def api_hientrang(request):
-    geojson_path = os.path.join(settings.BASE_DIR, 'static', 'data', 'hientrang_color_wgs84.geojson')
+    geojson_path = os.path.join(settings.BASE_DIR, 'static', 'data', 'hacdich_hientrang.geojson')
     with open(geojson_path, encoding='utf-8') as f:
         data = json.load(f)
     return JsonResponse(data)
+
+def map_view(request):
+    return render(request, 'maps/index.html')
 
 
 def api_tim_thua(request):
@@ -65,3 +65,8 @@ def api_tim_thua(request):
 
     return JsonResponse({'results': results})
 
+def api_solieu(request):
+    geojson_path = os.path.join(settings.BASE_DIR, 'static', 'data', 'hacdich_solieu.geojson')
+    with open(geojson_path, encoding='utf-8') as f:
+        data = json.load(f)
+    return JsonResponse(data)

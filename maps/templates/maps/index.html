@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bản đồ hiện trạng Xã Bầu Hàm</title>
+  <title>Bản đồ hiện trạng Xã Hắc Dịch</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <script src="https://unpkg.com/@turf/turf/turf.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: Arial, sans-serif; }
@@ -131,13 +132,34 @@
 
 <!-- Toolbar -->
 <div id="toolbar">
-  <button class="tool-btn active" id="btn-label" onclick="toggleLabels()">🏷️ Nhãn đất</button>
+  <button class="tool-btn active" id="btn-solieu" onclick="toggleSolieu()">🏷️ Nhãn loại đất</button>
   <button class="tool-btn" id="btn-satellite" onclick="toggleSatellite()">🛰️ Vệ tinh</button>
+</div>
+
+<!-- Thanh tìm kiếm -->
+<div id="search-box" style="
+  position:absolute; top:10px; left:230px; z-index:1000;
+  background:white; padding:8px 12px; border-radius:10px;
+  box-shadow:0 2px 8px rgba(0,0,0,0.2);
+  display:flex; gap:8px; align-items:center;
+">
+  <span style="font-size:13px;color:#555">Tờ:</span>
+  <input id="inp-to" type="number" placeholder="VD: 1"
+    style="width:60px;padding:5px;border:1px solid #ddd;border-radius:6px;font-size:13px">
+  <span style="font-size:13px;color:#555">Thửa:</span>
+  <input id="inp-thua" type="number" placeholder="VD: 35"
+    style="width:70px;padding:5px;border:1px solid #ddd;border-radius:6px;font-size:13px">
+  <button onclick="timThua()" style="
+    padding:5px 12px;background:#2980b9;color:white;
+    border:none;border-radius:6px;cursor:pointer;font-size:13px">
+    🔍 Tìm
+  </button>
+  <span id="search-status" style="font-size:12px;color:#999"></span>
 </div>
 
 <!-- Panel thông tin -->
 <div id="panel">
-  <h3>🗺️ Bản đồ hiện trạng<br>Xã Bầu Hàm, Đồng Nai</h3>
+  <h3> Bản đồ hiện trạng<br>Xã Hắc Dịch , Vũng Tàu</h3>
   <hr>
   <div id="info-content">
     <span style="color:#999;font-size:12px">👆 Click vào vùng để xem thông tin loại đất</span>
@@ -180,7 +202,7 @@ let geojsonLayer = null;
 let labelMarkers = [];
 let showLabels = true;
 let isSatellite = false;
-const MIN_ZOOM_LABEL = 14; // chỉ hiện nhãn từ zoom 14 trở lên
+const MIN_ZOOM_LABEL = 99; // chỉ hiện nhãn từ zoom 14 trở lên
 
 // ============================================================
 // Load GeoJSON
@@ -224,22 +246,65 @@ function onEachFeature(feature, layer) {
   layer.on('click', function(e) {
     const p = feature.properties;
     const hex = p.hex || '#CCCCCC';
-    document.getElementById('info-content').innerHTML = `
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-        <div style="width:28px;height:28px;background:${hex};border:1px solid #ccc;border-radius:5px;flex-shrink:0"></div>
-        <div>
-          <div style="font-weight:bold;font-size:14px">${p.ten_dat || 'Không rõ'}</div>
-          <div style="color:#777;font-size:12px">Mã: ${p.ma_dat || 'N/A'}</div>
-        </div>
-      </div>
-    `;
-    L.popup({ closeButton: true, maxWidth: 200 })
-      .setLatLng(e.latlng)
-      .setContent(`
-        <b>${p.ten_dat || 'Không rõ'}</b><br>
-        <span style="color:#777">Mã: ${p.ma_dat || 'N/A'}</span>
-      `)
-      .openOn(map);
+    const clickLat = e.latlng.lat;
+    const clickLng = e.latlng.lng;
+
+    // Tìm thửa gần nhất trong solieu
+    // Tìm thửa chứa điểm click thay vì gần nhất
+    let nearest = null;
+
+    if (solieuData) {
+        const clickPoint = turf.point([clickLng, clickLat]);
+        
+        // Tạo vùng tìm kiếm nhỏ quanh điểm click (0.001 độ ~ 100m)
+        const searchRadius = 0.001;
+        
+        let minDist = Infinity;
+        solieuData.features.forEach(feat => {
+            const [lng, lat] = feat.geometry.coordinates;
+            const dist = Math.pow(lng - clickLng, 2) + Math.pow(lat - clickLat, 2);
+            if (dist < minDist) {
+                minDist = dist;
+                nearest = feat.properties;
+            }
+        });
+    }
+
+    const dien_tich = nearest?.dien_tich
+      ? parseFloat(nearest.dien_tich).toFixed(1) + ' m²'
+      : '—';
+
+    // Loại đất: ưu tiên từ polygon hiện trạng, solieu chỉ dùng cho tờ/thửa/diện tích
+const loai_hientrang = p.ma_dat || '';
+
+document.getElementById('info-content').innerHTML = `
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+    <div style="width:28px;height:28px;background:${hex};
+      border:1px solid #ccc;border-radius:5px;flex-shrink:0"></div>
+    <div>
+      <div style="font-weight:bold;font-size:14px">${loai_hientrang || 'Không rõ'}</div>
+      <div style="color:#777;font-size:12px">Mã: ${loai_hientrang || 'N/A'}</div>
+    </div>
+  </div>
+  <hr style="border:none;border-top:1px solid #eee;margin:6px 0">
+  <table style="font-size:13px;width:100%;border-collapse:collapse">
+    <tr><td style="color:#777;padding:2px 0">Tờ / Thửa</td>
+        <td><b>${nearest ? 'Tờ ' + nearest.so_to + ' - Thửa ' + nearest.so_thua : '—'}</b></td></tr>
+    <tr><td style="color:#777;padding:2px 0">Loại đất</td>
+        <td><b>${loai_hientrang || '—'}</b></td></tr>
+    <tr><td style="color:#777;padding:2px 0">Diện tích</td>
+        <td><b>${dien_tich}</b></td></tr>
+  </table>
+`;
+
+L.popup({ closeButton: true, maxWidth: 220 })
+  .setLatLng(e.latlng)
+  .setContent(`
+    <b>Tờ ${nearest?.so_to || '?'} - Thửa ${nearest?.so_thua || '?'}</b><br>
+    Loại đất: <b>${loai_hientrang || '—'}</b><br>
+    Diện tích: <b>${dien_tich}</b>
+  `)
+  .openOn(map);
   });
 
   layer.on('mouseover', function() {
@@ -315,43 +380,11 @@ function renderLabels(data) {
   });
 }
 
-// ============================================================
-// Ẩn/hiện nhãn theo zoom
-// ============================================================
-let lastData = null;
-fetch('/api/hientrang/')
-  .then(() => {}) // đã fetch ở trên, dùng cache
-  .catch(() => {});
-
 // Lưu data để render lại khi zoom
-const originalFetch = window.fetch;
 window._mapData = null;
-
 map.on('zoomend', function() {
   if (window._mapData) renderLabels(window._mapData);
 });
-
-// Ghi đè để lưu data
-fetch('/api/hientrang/')
-  .then(r => r.clone().json())
-  .then(data => { window._mapData = data; })
-  .catch(() => {});
-
-// ============================================================
-// Nút bật/tắt nhãn
-// ============================================================
-function toggleLabels() {
-  showLabels = !showLabels;
-  const btn = document.getElementById('btn-label');
-  btn.classList.toggle('active', showLabels);
-
-  if (!showLabels) {
-    labelMarkers.forEach(m => map.removeLayer(m));
-    labelMarkers = [];
-  } else if (window._mapData) {
-    renderLabels(window._mapData);
-  }
-}
 
 // ============================================================
 // Nút chuyển vệ tinh
@@ -455,13 +488,117 @@ function timThua() {
     .catch(() => { status.textContent = '❌ Lỗi kết nối'; });
 }
 
-// Tìm khi nhấn Enter
-document.getElementById('inp-thua')
-  .addEventListener('keypress', e => { if (e.key === 'Enter') timThua(); });
-document.getElementById('inp-to')
-  .addEventListener('keypress', e => { if (e.key === 'Enter') timThua(); });
+// Load dữ liệu số liệu thửa đất
+let solieuData = null;
+let solieuMarkers = [];
+const MIN_ZOOM_SOLIEU = 15;
 
+fetch('/api/solieu/')
+  .then(r => r.json())
+  .then(data => {
+    solieuData = data;
+    // Chờ map sẵn sàng mới render
+    if (map && map.getZoom) renderSolieu();
+  });
 
+// Cập nhật nhãn khi zoom/pan
+map.on('zoomend moveend', function() {
+  if (showSolieu) renderSolieu();
+});
+
+// Thêm debounce để tránh render liên tục khi scroll
+let solieuTimeout = null;
+
+map.on('zoomend moveend', function() {
+  if (showSolieu) {
+    clearTimeout(solieuTimeout);
+    solieuTimeout = setTimeout(renderSolieu, 300); // chờ 300ms mới render
+  }
+});
+
+  function renderSolieu() {
+    solieuMarkers.forEach(m => map.removeLayer(m));
+    solieuMarkers = [];
+
+    if (!solieuData || !showSolieu) return;
+
+    const zoom = map.getZoom();
+    if (zoom < MIN_ZOOM_SOLIEU) return;
+
+    const bounds = map.getBounds();
+
+    // Giảm tối đa số marker
+    const MAX_MARKERS = zoom >= 18 ? 80
+                      : zoom >= 17 ? 50
+                      : zoom >= 16 ? 30
+                      : zoom >= 15 ? 15
+                      : 0;
+
+    if (MAX_MARKERS === 0) return;
+
+    const inView = solieuData.features.filter(feat => {
+      const [lng, lat] = feat.geometry.coordinates;
+      return bounds.contains([lat, lng]);
+    });
+
+    // Nếu quá nhiều → lấy ngẫu nhiên MAX_MARKERS cái
+    let toRender = inView;
+    if (inView.length > MAX_MARKERS) {
+      // Lấy đều trong viewport thay vì random
+      const step = Math.ceil(inView.length / MAX_MARKERS);
+      toRender = inView.filter((_, i) => i % step === 0).slice(0, MAX_MARKERS);
+    }
+
+    toRender.forEach(feat => {
+      const [lng, lat] = feat.geometry.coordinates;
+      const p = feat.properties;
+      const dien_tich = p.dien_tich ? parseFloat(p.dien_tich).toFixed(1) : '';
+
+      const marker = L.marker([lat, lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div style="font-size:10px;font-family:Arial;
+        line-height:1.3;text-align:center;pointer-events:none;">
+            <div style="color:#c0392b;font-weight:bold;
+              text-shadow:1px 1px 0 white,-1px -1px 0 white,
+                          1px -1px 0 white,-1px 1px 0 white;">
+              ${p.so_thua}
+            </div>
+          </div>`,
+          iconAnchor: [20, 20]
+        }),
+        interactive: true
+      });
+
+      marker.on('click', function() {
+        document.getElementById('info-content').innerHTML = `
+          <table style="font-size:13px;width:100%;border-collapse:collapse">
+            <tr><td style="color:#777;padding:2px 4px">Tờ / Thửa</td>
+                <td><b>Tờ ${p.so_to} - Thửa ${p.so_thua}</b></td></tr>
+            <tr><td style="color:#777;padding:2px 4px">Loại đất</td>
+                <td><b>${p.loai_dat || '—'}</b></td></tr>
+            <tr><td style="color:#777;padding:2px 4px">Diện tích</td>
+                <td><b>${dien_tich ? dien_tich + ' m²' : '—'}</b></td></tr>
+          </table>
+        `;
+      });
+
+      marker.addTo(map);
+      solieuMarkers.push(marker);
+    });
+  }
+
+let showSolieu = true;
+function toggleSolieu() {
+  showSolieu = !showSolieu;
+  document.getElementById('btn-solieu').classList.toggle('active', showSolieu);
+  if (!showSolieu) {
+    solieuMarkers.forEach(m => map.removeLayer(m));
+    solieuMarkers = [];
+  } else {
+    renderSolieu();
+  }
+}
 
 </script>
 
