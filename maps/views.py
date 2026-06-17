@@ -70,3 +70,12 @@ def api_solieu(request):
     with open(geojson_path, encoding='utf-8') as f:
         data = json.load(f)
     return JsonResponse(data)
+
+def api_merged(request):
+    geojson_path = os.path.join(settings.BASE_DIR, 'static', 'data', 'merged_wgs84.geojson')
+    with open(geojson_path, encoding='utf-8') as f:
+        data = json.load(f)
+    return JsonResponse(data)
+
+def merged_view(request):
+    return render(request, 'maps/merged.html')
